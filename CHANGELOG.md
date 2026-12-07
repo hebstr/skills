@@ -57,6 +57,8 @@ Releases cover the marketplace as a whole; both plugins ship together under the 
 - `audit`: `sweep` resolved its `[path]` argument nowhere, so a sweep of another path was calibrated against the working directory.
 - `audit`: an exit status the three `python3` scripts did not enumerate, 127 among them, failed with no reason attached; every exit now resolves to a documented branch.
 - `audit`: the generation check reported `model_mismatch` on a real call whenever OpenRouter's record expanded a date the requested slug already carried.
+- `audit`: `blindspot`'s judge sent no output cap, so OpenRouter priced the call at its own default and refused it on a low prepaid balance; it now caps the answer at 32000 tokens, and both external calls name the reason and the limit behind a refusal.
+- `audit`: `walkthrough` counted a transient in-flight budget refusal towards disabling L2 for the rest of a pass.
 - `audit`: `blindspot`'s path-overlap axis duplicated the model-family axis, so every Claude-authored target read "Strong circularity" and "Structural circularity" was unreachable.
 - `audit`: prior calibration was read from a single derived path, so a subdirectory target, a relocated memory directory or a store kept outside it all ran uncalibrated without notice, while a shared store injected the rules of unrelated projects.
 - `audit`: `walkthrough` launched its reviewer by name, which no skill setting `disable-model-invocation: true` can be loaded by, so `--reviewer` reached none of this marketplace's own reviewers; it now passes the `SKILL.md` path the scan already returns, as `blindspot` does.

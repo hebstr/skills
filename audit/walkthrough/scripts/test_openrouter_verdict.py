@@ -73,7 +73,8 @@ def test_payload_requests_named_strict_schema():
     assert response_format["json_schema"]["name"]
     assert response_format["json_schema"]["strict"] is True
     assert payload["model"] == MODEL
-    assert payload["max_tokens"] == 2048
+    assert payload["max_completion_tokens"] == 2048
+    assert "max_tokens" not in payload
     assert "File: a.sh" in payload["messages"][1]["content"]
 
 
@@ -194,6 +195,30 @@ def test_request_http_error_with_json_body():
         MODEL, "c", "c", "", "k", 30, 2048, opener_raising(http_error(404, body))
     )
     assert result["error"] == "HTTP 404: No endpoints found for x/y."
+
+
+def test_request_http_402_names_reason_and_limit_source():
+    metadata = {"reason": "weight_exceeds_budget", "limit_source": "openrouter_credits"}
+    body = json.dumps({"error": {"message": "Too costly.", "metadata": metadata}}).encode()
+    result = ov.request_verdict(
+        MODEL, "c", "c", "", "k", 30, 2048, opener_raising(http_error(402, body))
+    )
+    assert result["error"] == (
+        "HTTP 402: Too costly. [reason=weight_exceeds_budget, limit_source=openrouter_credits]"
+    )
+
+
+@pytest.mark.parametrize(
+    ("metadata", "expected"),
+    [
+        ({"limit_source": "openrouter_key_limit"}, "No. [limit_source=openrouter_key_limit]"),
+        ({"reason": None, "limit_source": ""}, "No."),
+        ({"raw": "upstream down", "reason": "r"}, "No.: upstream down [reason=r]"),
+    ],
+)
+def test_parse_error_body_appends_only_the_metadata_present(metadata, expected):
+    body = {"error": {"message": "No.", "metadata": metadata}}
+    assert ov.parse_completion(MODEL, body)["error"] == expected
 
 
 def test_request_http_error_with_text_body():

@@ -161,7 +161,7 @@ if [ ! -s "$PROMPT_FILE" ] || head -c 64 "$PROMPT_FILE" | grep -qE '^[[:space:]]
 fi
 
 RESPONSE=$(jq -n --arg model "$MODEL" --rawfile content "$PROMPT_FILE" \
-  '{model: $model, messages: [{role: "user", content: $content}], temperature: 0.2}' \
+  '{model: $model, messages: [{role: "user", content: $content}], temperature: 0.2, max_completion_tokens: 32000}' \
 | curl -sS -m 580 https://openrouter.ai/api/v1/chat/completions \
   -H "Authorization: Bearer $OPENROUTER_API_KEY" \
   -H "Content-Type: application/json" \
@@ -174,7 +174,7 @@ if [ "$PIPE_EXIT" -ne 0 ]; then
 elif [ -z "$RESPONSE" ]; then
   echo "ERROR: empty response from OpenRouter (curl stderr: $CURL_ERR)"
 elif printf '%s' "$RESPONSE" | jq -e '.error' >/dev/null 2>&1; then
-  echo "ERROR: OpenRouter rejected the call — $(printf '%s' "$RESPONSE" | jq -r '.error.message // "no message"')"
+  echo "ERROR: OpenRouter rejected the call — $(printf '%s' "$RESPONSE" | jq -r '.error | (.message // "no message") + ([(.metadata.reason? // empty | "reason=\(.)"), (.metadata.limit_source? // empty | "limit_source=\(.)")] | if length > 0 then " [\(join(", "))]" else "" end)')"
 else
   echo "$RESPONSE" | jq -r '"GENERATION_ID: \(.id // "none")", "SERVED_MODEL: \(.model // "none")", "PROVIDER: \(.provider // "none")", "FINISH_REASON: \(.choices[0].finish_reason // "none")", "---", (.choices[0].message.content // "ERROR: \(.error.message // "response had no content")")'
 fi
@@ -184,6 +184,8 @@ cleanup  # explicit backstop in case the trap is bypassed (e.g. by a future refa
 
 The four header lines are OpenRouter's own fields: `id` is the `gen-...` generation ID, `model` the model that actually answered, and `finish_reason` is `length` on a response cut off at the token limit, which is the one case where a findings list can look complete while it is not.
 Report such a response as `Failed (truncated at token limit)` rather than as findings.
+The request caps its output at 32000 tokens, which OpenRouter prices up front against a share of the prepaid balance: a low balance refuses the call, at no cost, with `limit_source=openrouter_credits` in the `ERROR:` line.
+The remedy is the user's, adding credits or choosing a cheaper judge, never a lower cap, since a response cut at the cap is billed and unusable.
 Copy each of their values into the output below exactly as printed, never retyped or completed: the parent skill checks the ID against OpenRouter's generation record, and a mistyped ID fails that check the same way a fabricated one does.
 A value is what follows the colon, never the printed label with it: `**Generation ID:** gen-abc123`, never `**Generation ID:** GENERATION_ID: gen-abc123`, which the parent's check rejects as malformed and reports as an unverified external call.
 

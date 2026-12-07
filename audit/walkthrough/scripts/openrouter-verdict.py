@@ -73,7 +73,7 @@ def build_payload(model, claim, code, path, max_tokens):
     return {
         "model": model,
         "temperature": TEMPERATURE,
-        "max_tokens": max_tokens,
+        "max_completion_tokens": max_tokens,
         "response_format": {"type": "json_schema", "json_schema": SCHEMA},
         "messages": [
             {"role": "system", "content": SYSTEM_PROMPT},
@@ -101,16 +101,28 @@ def error_message(body):
         return str(error)
     message = str(error.get("message") or "unknown OpenRouter error")
     metadata = error.get("metadata")
-    raw = metadata.get("raw") if isinstance(metadata, dict) else None
-    if isinstance(raw, str):
-        try:
-            inner = json.loads(raw)
-        except ValueError:
-            return f"{message}: {raw[:300]}"
-        inner_error = inner.get("error") if isinstance(inner, dict) else None
-        if isinstance(inner_error, dict) and inner_error.get("message"):
-            return f"{message}: {inner_error['message']}"
-    return message
+    if not isinstance(metadata, dict):
+        return message
+    detail = provider_detail(metadata.get("raw"))
+    if detail:
+        message = f"{message}: {detail}"
+    causes = ", ".join(
+        f"{key}={metadata[key]}"
+        for key in ("reason", "limit_source")
+        if isinstance(metadata.get(key), str) and metadata[key]
+    )
+    return f"{message} [{causes}]" if causes else message
+
+
+def provider_detail(raw):
+    if not isinstance(raw, str):
+        return None
+    try:
+        inner = json.loads(raw)
+    except ValueError:
+        return raw[:300]
+    inner_error = inner.get("error") if isinstance(inner, dict) else None
+    return inner_error.get("message") if isinstance(inner_error, dict) else None
 
 
 def parse_completion(model, body):
