@@ -29,6 +29,8 @@ Releases cover the marketplace as a whole; both plugins ship together under the 
   Discarding covers closing an Important+ finding as NOTED, not only rejecting it or lowering its severity.
 - `audit`: `walkthrough`'s description states what the command writes without asking, fixes to the working tree, `DEFERRED.md` and a lasting calibration rule, and that a missing `OPENROUTER_API_KEY` opens the run on a blocking accept-or-abort prompt, where it narrated its own workflow instead.
 - `workflow`: `sync` converts a drifted line-number reference to a name instead of renumbering it, and lists files through `git ls-files` in a git repository, so gitignored build output stays out of the dependency map.
+- `audit`: `walkthrough` reads and appends to `.agents/plan/PLAN-DEFERRED.md` first, the deferred list of a project whose notes live under `.agents/<type>/`.
+  `.claude/DEFERRED.md` and a root `DEFERRED.md` are still used in place, and a new list goes under `.agents/plan/` only in a project that already has an `.agents/` directory.
 
 ### Removed
 

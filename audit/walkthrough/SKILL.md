@@ -6,8 +6,8 @@ description: >
   Does not auto-trigger on mentions of "review", "review findings", "review report", "walk through", "walkthrough", "go through one by one", "triage", "DEFERRED.md", "revisit deferred", or French equivalents ("revue", "passer en revue", "trier", "reprendre les findings", "revoir les éléments différés").
   An explicit `/audit:walkthrough` outranks every phrase in that list, however many of them the same message also carries: the list withholds auto-triggering, never a command the user typed.
   Interactive, point-by-point walkthrough of a review report produced by any Claude Code review skill (audit:skill-adversary, posit-dev:critical-code-reviewer, or any other).
-  Three modes: **orchestrator mode** (provide a target + optional `--reviewer` flag: detects deployment context, calibrates severity, launches the reviewer, then walks through its report), **walkthrough-only mode** (processes an existing report from the conversation), and **revisit-deferred mode** (processes the project's `DEFERRED.md` backlog as the input source).
-  It writes, and without asking: accepted fixes land in the working tree, deferred findings are appended to the project's `DEFERRED.md`, and a rejected pattern becomes a lasting calibration rule in the memory store.
+  Three modes: **orchestrator mode** (provide a target + optional `--reviewer` flag: detects deployment context, calibrates severity, launches the reviewer, then walks through its report), **walkthrough-only mode** (processes an existing report from the conversation), and **revisit-deferred mode** (processes the project's deferred list, `PLAN-DEFERRED.md` or a legacy `DEFERRED.md`, as the input source).
+  It writes, and without asking: accepted fixes land in the working tree, deferred findings are appended to the project's deferred list (`.agents/plan/PLAN-DEFERRED.md`, or a legacy `DEFERRED.md`), and a rejected pattern becomes a lasting calibration rule in the memory store.
   Without `OPENROUTER_API_KEY` the run opens on a blocking prompt to accept or abort a pass that has no cross-provider check, which `--auto` does not lift.
 
   Usage: `/audit:walkthrough [target] [--reviewer name] [--judge model-id] [--batch|--no-batch] [--auto] [--revisit-deferred]`
@@ -20,7 +20,7 @@ description: >
 
   Walkthrough-only mode: invoke without a target when a review report already exists in the conversation.
 
-  Revisit-deferred mode: invoke with `--revisit-deferred` (no target, no reviewer) to walk through items previously logged in `DEFERRED.md`.
+  Revisit-deferred mode: invoke with `--revisit-deferred` (no target, no reviewer) to walk through items previously logged in the deferred list (`PLAN-DEFERRED.md`, or a legacy `DEFERRED.md`).
   At the end, the file is rewritten in place: rows resolved during the walkthrough are dropped, and every other row is kept, whether it was re-deferred or never reached.
 allowed-tools: Read Write Edit Glob Grep Bash Agent AskUserQuestion
 ---
@@ -33,9 +33,9 @@ Your role is to help the user process each issue methodically, re-evaluating it 
 ## Step 0: Orchestrate (only when a target is provided)
 
 **Revisit-deferred mode (alternate input source).** If the user passes `--revisit-deferred`, short-circuit both orchestrator and walkthrough-only modes.
-The input source is the project's `DEFERRED.md` rather than a fresh review or a conversation report.
+The input source is the project's deferred list (`PLAN-DEFERRED.md`, or a legacy `DEFERRED.md`) rather than a fresh review or a conversation report.
 
-- **Path resolution.** Use the same algorithm Step 4a uses for resolving `DEFERRED.md`: prefer `.claude/DEFERRED.md` at the project root, fall back to the legacy `DEFERRED.md` at the root, and in nested layouts prefer the closest such file between CWD and the resolved root.
+- **Path resolution.** Use the same algorithm Step 4a uses for resolving the deferred list: prefer `.agents/plan/PLAN-DEFERRED.md` at the project root, fall back to the legacy `.claude/DEFERRED.md`, then to the older legacy `DEFERRED.md` at the root, and in nested layouts prefer the closest such file between CWD and the resolved root.
   Project root is detected by walking upward from CWD until an ancestor contains `.git/`, `pyproject.toml`, `package.json`, `Cargo.toml`, `go.mod`, or `DESCRIPTION`; never traverse above `$HOME`.
   If no marker is found (or CWD is outside `$HOME` entirely), ask the user once where to read from.
   Never silently default to the skill's own directory.
@@ -60,8 +60,8 @@ The input source is the project's `DEFERRED.md` rather than a fresh review or a 
   `--batch` / `--no-batch` remain valid and apply as usual at Step 1b, and `--auto` remains valid and applies as usual in the Step 2 loop.
   `--judge` remains valid too: this mode reaches L2 on an L1 divergence or an L1 failure, the two triggers a backlog of untiered rows can still fire.
 - **Skip the rest of Step 0.** No reviewer launch, no calibration injection into a reviewer prompt there is none of, no working-tree pre-check (deferred items routinely reference files modified since they were logged; a dirty tree is the normal case).
-  Prior calibration is still **loaded** here, which is a different act from injecting it: run the **Load target project memories** procedure of `agents/orchestrator.md` against the project root this mode has just resolved to locate `DEFERRED.md`, so that Step 2b's per-finding check has rules to check against, as it does in the other two modes.
-  At Step 1, skip the conversation scan and the blindspot detection (DEFERRED.md is not a blindspot report) and feed the parsed rows directly as the finding list.
+  Prior calibration is still **loaded** here, which is a different act from injecting it: run the **Load target project memories** procedure of `agents/orchestrator.md` against the project root this mode has just resolved to locate the deferred list, so that Step 2b's per-finding check has rules to check against, as it does in the other two modes.
+  At Step 1, skip the conversation scan and the blindspot detection (the deferred list is not a blindspot report) and feed the parsed rows directly as the finding list.
 
 If `--revisit-deferred` is not set, continue with the normal Step 0 below.
 
@@ -139,9 +139,9 @@ Disambiguation rules when multiple reports exist: (a) different skills or differ
 If the format is ambiguous or unstructured, present the extracted list of findings to the user for confirmation before processing.
 If the user corrects the list (adds, removes, or merges items), update it accordingly before proceeding.
 
-**In revisit-deferred mode** (Step 0 branched early), skip the conversation scan, the disambiguation rules, the "no report found" exit path, the severity reordering (DEFERRED.md has no severity tiers by convention), and the blindspot detection sub-section.
-The parsed `DEFERRED.md` rows are the finding list: feed them directly to Step 1b's count check (batch threshold still applies) and Step 2.
-The transparency status block still renders, with one revisit-specific addition: report the source file path and the row count (e.g. "Input: `.claude/DEFERRED.md` (5 deferred items).")
+**In revisit-deferred mode** (Step 0 branched early), skip the conversation scan, the disambiguation rules, the "no report found" exit path, the severity reordering (the deferred list has no severity tiers by convention), and the blindspot detection sub-section.
+The parsed rows of the deferred list are the finding list: feed them directly to Step 1b's count check (batch threshold still applies) and Step 2.
+The transparency status block still renders, with one revisit-specific addition: report the source file path and the row count (e.g. "Input: `.agents/plan/PLAN-DEFERRED.md` (5 deferred items).")
 in place of the reviewer line, the calibration line staying, its own branch in the "Reviewer and calibration" bullet saying what it reports here.
 
 If no review report is found in the conversation, tell the user and ask them to either run a review skill first or paste the review content directly.
@@ -324,7 +324,7 @@ Proceed to Step 2 with only the manual bucket.
 **Load prior calibration once, before the loop.** Once means once: each mode has a place where the load happens, and this step defines the procedure rather than re-running it.
 In **orchestrator mode** it happened in Step 0, the orchestrator producing a `[prior calibration]` block.
 In **walkthrough-only mode** it happened while Step 1 prepared its transparency status, which orders it ahead of that block precisely so the outcome can be reported there.
-In **revisit-deferred mode** it happens in Step 0, against the project root that mode already resolves to locate `DEFERRED.md`.
+In **revisit-deferred mode** it happens in Step 0, against the project root that mode already resolves to locate the deferred list.
 Run the procedure here only if none of the three did, and only when the project root is identifiable; finding a `[prior calibration]` block already in hand, keep it and read on.
 The target is the set of files the findings cite, not the working directory, so that a report about another repository gets that repository's calibration and the two modes carrying a report, orchestrator and walkthrough-only, filter against the same files: resolve the root from the first cited file that exists, as step 1 of the shared procedure resolves it for a target, which is also where Step 4a starts in walkthrough-only mode.
 Revisit-deferred mode hands the loader the root it resolved in Step 0 instead, a backlog citing its files row by row rather than carrying a report.
@@ -612,14 +612,15 @@ What the limit buys is a closing paragraph the user can read at a glance, having
 After the wrap-up summary, automatically perform these two persistence actions.
 Do not ask the user: just do them and report what was written.
 
-### 4a. Update DEFERRED.md
+### 4a. Update the deferred list
 
-If any findings have status DEFERRED, append them to `DEFERRED.md`.
+If any findings have status DEFERRED, append them to the project's deferred list.
 Resolve the path as follows, in order:
 
-1. If `.claude/DEFERRED.md` already exists at the project root → use it.
-2. Else if `DEFERRED.md` exists at the project root (legacy location) → use it in place; do not migrate.
-3. Else → create `.claude/DEFERRED.md` (creating `.claude/` if it does not exist).
+1. If `.agents/plan/PLAN-DEFERRED.md` already exists at the project root → use it.
+2. Else if `.claude/DEFERRED.md` exists at the project root (legacy location) → use it in place; do not migrate.
+3. Else if `DEFERRED.md` exists at the project root (older legacy location) → use it in place; do not migrate.
+4. Else, if the project root holds an `.agents/` directory → create `.agents/plan/PLAN-DEFERRED.md` (creating `plan/` if it does not exist); otherwise create `.claude/DEFERRED.md` (creating `.claude/` if it does not exist), the notes of such a project still living there.
 
 The "project root" is the target's resolved root in orchestrator mode.
 **In walkthrough-only mode**, start from the first cited file that exists, as Step 2 does for the calibration load, and walk upward from its directory; only when no cited file exists, walk upward from the current working directory instead.
@@ -628,7 +629,7 @@ That ancestor is the project root.
 Never traverse above `$HOME`.
 If no marker is found in any ancestor (or CWD is outside `$HOME` entirely), ask the user once where to write the file.
 Never silently default to the skill's own directory.
-Additionally, if a `DEFERRED.md` or `.claude/DEFERRED.md` already exists at or below the project root and at or above the CWD (i.e., between CWD and the resolved root), prefer the closest such file to CWD.
+Additionally, if a `.agents/plan/PLAN-DEFERRED.md`, a `.claude/DEFERRED.md` or a `DEFERRED.md` already exists at or below the project root and at or above the CWD (i.e., between CWD and the resolved root), prefer the closest such file to CWD.
 This preserves per-subproject backlogs in nested layouts.
 That root and the calibration root answer different questions and are not to be unified: a calibration store is keyed by repository, which is why Step 2's loader resolves it with `git rev-parse`, where a backlog belongs to the project whose files the findings name, which is why the closest-file rule above may land it in a subproject of that repository.
 Starting from a cited file takes neither away, only the third case: a report about one repository walked from a working directory inside an unrelated one, where a CWD walk writes the deferrals into a project the findings never mention.
@@ -678,7 +679,7 @@ Preserve the original column structure (including any user-managed columns like 
 The reason cell may be updated when the user explicitly stated a new reason during 2e.
 A cell carried over untouched is written back as it was read, never re-sanitized, and a cell whose text changed during the walkthrough is sanitized once from its unescaped form: escaping an already-escaped cell is what makes backslashes accumulate one pass per revisit.
 New findings deferred during the same walkthrough (unusual in this mode but possible if a fix triggered a fresh issue marked DEFERRED) get appended as new rows with today's date, using only the columns required by the existing header (extras left blank).
-Replace the standard append-count persistence line with: `DEFERRED.md revisited: N rows in → J ACCEPTED, R REJECTED, T NOTED, M re-deferred, U untouched, plus K newly deferred (file rewritten, N = J + R + T + M + U, and the file now holds M + U + K rows).`
+Replace the standard append-count persistence line with the following, `<file name>` being the resolved file's name (`PLAN-DEFERRED.md` or `DEFERRED.md`): `<file name> revisited: N rows in → J ACCEPTED, R REJECTED, T NOTED, M re-deferred, U untouched, plus K newly deferred (file rewritten, N = J + R + T + M + U, and the file now holds M + U + K rows).`
 The arithmetic is stated so that it closes: a term missing from the sum is a row that left the file without a verdict, which is the failure this line exists to make visible.
 `K` sits outside that sum on purpose, a row the run newly defers never having been among the `N` read in, and it carries its own term because this line replaces the append count that would otherwise have reported it.
 
@@ -739,7 +740,7 @@ After both actions, briefly report what was persisted (e.g., "2 items added to D
     The user must be able to read the entire walkthrough in their language without switching mental context.
   - **Keep in English (do not translate):** verdict labels (ACCEPTED, REJECTED, NOTED, DEFERRED), mechanism names (Author's defense, Cross-model L1/L2), severity tier names from the review report (Blocking, Important, Suggestion), column headers in the **wrap-up table** specifically (Finding, Status, Mode, Bucket), and the L2 availability labels whose wording Step 1 fixes as exact strings ("L2 enabled", "L2 enabled (judge pinned: <id>)", "L2 unavailable (no OPENROUTER_API_KEY)"), which belong to none of the kinds above and which the bridge-strings bullet below does not reach either.
     These are technical identifiers, not prose.
-    Note: `DEFERRED.md` falls under this English-only rule in full, headers and cells alike, per Step 4a: the skill reads it back in `--revisit-deferred` mode, which makes it machine input rather than user-facing prose.
+    Note: the deferred list falls under this English-only rule in full, headers and cells alike, per Step 4a: the skill reads it back in `--revisit-deferred` mode, which makes it machine input rather than user-facing prose.
   - **Transparency lines** follow a hybrid pattern: the mechanism name stays in English, the result is in the user's language.
     Example (FR): "Author's defense : appliquée, la défense ne tient pas."
     Not: "Author's defense: applied, defense does not hold."
