@@ -1,4 +1,6 @@
 .claude/
+/.agents/handoff/
+/.agents/screenshots/
 workspace/
 __pycache__/
 *.py[oc]
