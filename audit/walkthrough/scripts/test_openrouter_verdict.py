@@ -314,7 +314,15 @@ def test_main_refuses_claude_family_and_router_models(tmp_path, refused, capsys)
 
 @pytest.mark.parametrize(
     "accepted",
-    ["openai/gpt-6.1-sol", "google/gemini-4-argon", "x-ai/grok-4.7", "qwen/qwen3.8-max-prime"],
+    [
+        "openai/gpt-6.1-sol",
+        "openai/gpt-6.3-astra",
+        "google/gemini-4-argon",
+        "x-ai/grok-4.7",
+        "moonshotai/kimi-k3.1-pro",
+        "qwen/qwen3.8-max-prime",
+        "qwen/qwen4-max",
+    ],
 )
 def test_refusal_pattern_leaves_the_curated_judges_alone(accepted):
     assert not ov.REFUSED_MODEL_PAT.search(accepted)

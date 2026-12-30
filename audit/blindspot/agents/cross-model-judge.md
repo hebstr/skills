@@ -24,20 +24,23 @@ The agent does not select or default this value; it receives a concrete ID and r
 The parent skill (`audit/blindspot/SKILL.md`) handles model choice via an `AskUserQuestion` menu of four curated options plus the free-text `Other` entry.
 The agent receives an already-validated `EXTERNAL_MODEL` and trusts it.
 
-**Curated options**, the authoritative list of IDs for this skill, checked against the OpenRouter catalog on 2026-10-14.
+**Curated options**, the authoritative list of IDs for this skill, checked against the OpenRouter catalog on 2026-12-30.
 The menu in `audit/blindspot/SKILL.md` renders these same four and is derived from this table, so change an ID here first; `audit/walkthrough/agents/cross-model-bridge.md` cites the table by family rather than copying IDs, for the drift reason it states.
 
-  | Model ID                 | Family                |
-  | ------------------------ | --------------------- |
-  | `google/gemini-4-argon`  | Google (menu default) |
-  | `openai/gpt-6.1-sol`     | OpenAI                |
-  | `qwen/qwen3.8-max-prime` | Alibaba (Qwen)        |
-  | `x-ai/grok-4.7`          | xAI                   |
+  | Model ID                   | Family                |
+  | -------------------------- | --------------------- |
+  | `google/gemini-4-argon`    | Google (menu default) |
+  | `openai/gpt-6.3-astra`     | OpenAI                |
+  | `qwen/qwen4-max`           | Alibaba (Qwen)        |
+  | `moonshotai/kimi-k3.1-pro` | Moonshot AI           |
 
 **One family per row, one row per family**, and the flagship of that family rather than its cheapest tier.
 The countermeasure buys its signal from distance to Claude's training distribution, so family coverage is the primary axis and capability inside a family is the tie-break; cost is not an axis, a whole pass having been measured at 0.246243 USD on 2026-10-10.
 That is what retired the two entries this table carried until 2026-10-14 whose only argument was price, `google/gemini-3.8-flash` (second Google row, "cheaper and faster") and `deepseek/deepseek-v4-pro-0813` ("low cost"); both remain reachable through `Other`, and the DeepSeek ID still serves as the permaslug-expansion example in `audit/blindspot/SKILL.md` and in `../walkthrough/agents/cross-model-bridge.md`.
-The four IDs are each their family's current flagship as of 2026-10-14, the four previous ones having been one generation behind without being retired from the catalog.
+The four IDs are each their family's current flagship as of 2026-12-30, on the catalog's own descriptions: `google/gemini-4-argon` is "Google's flagship reasoning model", `openai/gpt-6.3-astra` "the flagship model in the GPT-6.3 series", `qwen/qwen4-max` "the flagship model in Alibaba's Qwen4 series", `moonshotai/kimi-k3.1-pro` "Moonshot AI's flagship open-weight multimodal reasoning model".
+The tier is read from that description and not from the price or the name suffix: OpenAI's Astra prices above Sol and Qwen4 Max below Qwen3.8 Max Prime, which that catalog describes as "a higher-throughput variant […] served as a separate SKU at a higher price point", and `google/gemini-4-carbon` prices and sizes like Argon without being described as a flagship.
+The 2026-10-14 table held two rows that were not flagships by that reading, `openai/gpt-6.1-sol` ("positioned below the flagship GPT-6 Astra") and `qwen/qwen3.8-max-prime`; both remain reachable through `Other`.
+The xAI row, `x-ai/grok-4.7`, was dropped on the user's instruction on 2026-12-30 and replaced by Moonshot AI, the family being a choice and the ID following from the flagship rule; it stays reachable through `Other` too.
 
 **Format validation at this layer.** Independently of the skill, the agent re-validates `EXTERNAL_MODEL` against the regex `^[A-Za-z0-9_-]+/[A-Za-z0-9._-]+(:[A-Za-z0-9._-]+)?$` before any use, the optional suffix covering the catalog's `:free` and `:batch` variants.
 If it does not match, report the error and stop.

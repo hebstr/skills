@@ -158,6 +158,7 @@ So if that ceiling sits under 0.74 USD, `google/gemini-4-argon` is refused on la
 
 ## Open points of the output cap
 
+- The cap behaviour of the three rows that entered the curated set on 2026-12-30 is unmeasured, and the next two points concern rows that left it.
 - `qwen/qwen3.8-max-prime` reasons at `xhigh` by default and may spend most of the cap before it answers: untested on a real judge call.
 - Whether reasoning counts against the cap on every curated model is not established: in one probe of 2026-12-07 `x-ai/grok-4.7` returned reasoning tokens outside it, and `google/gemini-4-argon` reported none.
 - The judge's bash block has no test: only real calls establish its error branch and its success path, so an edit to it is rechecked live.

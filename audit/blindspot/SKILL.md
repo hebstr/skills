@@ -294,7 +294,7 @@ test -n "${OPENROUTER_API_KEY//[[:space:]]/}" && echo "openrouter:available" || 
 ### If OpenRouter available: Pick external model
 
 Before spawning the cross-model judge, present the model menu to the user and wait for their choice.
-The curated entries were checked against the OpenRouter catalog on 2026-10-14; an entry that OpenRouter rejects as unknown has been retired and the list is due for review.
+The curated entries were checked against the OpenRouter catalog on 2026-12-30; an entry that OpenRouter rejects as unknown has been retired and the list is due for review.
 Their IDs come from the table in `agents/cross-model-judge.md`, which is authoritative: change one there first, then re-render this menu from it.
 
 Ask through **`AskUserQuestion`**, one question, `multiSelect: false`.
@@ -306,14 +306,14 @@ One judge runs per pass, so the question is single-select; checking several mode
 - `question`: `External model for the cross-model judge. The audit is being run by Claude, so the goal is a second opinion from a non-Claude family.`
 - `options`, in this order, the first being the default the user accepts by selecting it:
 
-  | `label`                  | `description`                                                                                                  |
-  | ------------------------ | ------------------------------------------------------------------------------------------------------------   |
-  | `google/gemini-4-argon`  | Default. Google's frontier model, far from Claude's training distribution. Pick this for a one-shot audit.     |
-  | `openai/gpt-6.1-sol`     | OpenAI's flagship. Different family from the default, so pick it for a second pass after a Gemini run.         |
-  | `qwen/qwen3.8-max-prime` | Qwen's flagship, the most distant distribution of the four. Pick it when the other models converge.            |
-  | `x-ai/grok-4.7`          | xAI's reasoning model. A fourth family, for a third pass on the same target.                                   |
+  | `label`                    | `description`                                                                                              |
+  | -------------------------- | ---------------------------------------------------------------------------------------------------------- |
+  | `google/gemini-4-argon`    | Default. Google's frontier model, far from Claude's training distribution. Pick this for a one-shot audit. |
+  | `openai/gpt-6.3-astra`     | OpenAI's flagship. Different family from the default, so pick it for a second pass after a Gemini run.     |
+  | `qwen/qwen4-max`           | Qwen's flagship, the most distant distribution of the four. Pick it when the other models converge.        |
+  | `moonshotai/kimi-k3.1-pro` | Moonshot AI's flagship reasoning model. A fourth family, for a third pass on the same target.              |
 
-`AskUserQuestion` appends its own `Other` entry, which accepts free text: that entry is the custom-ID flow below, and it is also how the two IDs retired from the curated table on 2026-10-14 stay reachable.
+`AskUserQuestion` appends its own `Other` entry, which accepts free text: that entry is the custom-ID flow below, and it is also how the IDs retired from the curated table (two on 2026-10-14, three on 2026-12-30) stay reachable.
 The cap is four options per question, so a fifth curated entry costs one of these four; the table in `agents/cross-model-judge.md` states which axis decides that.
 
 **On the answer:**
