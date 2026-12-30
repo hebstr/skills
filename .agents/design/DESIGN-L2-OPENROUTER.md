@@ -164,6 +164,11 @@ So if that ceiling sits under 0.74 USD, `google/gemini-4-argon` is refused on la
     The call is non-streamed, so the 2134 bytes carried no content; whether they were keep-alive was not checked.
     The prompt was about 80,000 characters, not the 60,000 of the target alone: the judge added `agents/cross-model-judge.md` (19,614) beside `SKILL.md` (59,844) and dropped `evals/` and `DESIGN.md` to fit the ceiling.
     One sample: it does not separate prompt size from the model, and `latency_last_30m` and `throughput_last_30m` carry no value on any of the 47 endpoints (read 2026-12-30).
+  - `openai/gpt-6.3-astra`, 2026-12-30, second live `/audit:blindspot` call on the same two files (target `audit/blindspot`, 79,635 characters sent after the judge dropped `evals/` then `DESIGN.md`, no provider pinned): `FINISH_REASON` `stop`, `PROVIDER` `OpenAI`, `SERVED_MODEL` `openai/gpt-6.3-astra`, the generation record naming `openai/gpt-6.3-astra-20261211` (check `verified`), generation `gen-1798670297-lx6m1cIxZU5UDczGMErU`.
+    `tokens_completion` 5473 (`tokens_prompt` 18605), far under the cap of 32000, so the cap was not reached; reasoning token count not obtained.
+    About 133 s wall clock around the Bash call, tool overhead included, against the 580 s bound; 0.404964 USD.
+    So the 580 s timeout of the Kimi call does not follow from the prompt size or the bound: on the same two files another row answers in a quarter of it.
+    One sample per row: it does not say whether the Kimi timeout comes from the model or from the endpoint OpenRouter routed to.
 - `qwen/qwen3.8-max-prime` reasons at `xhigh` by default and may spend most of the cap before it answers: untested on a real judge call.
 - Whether reasoning counts against the cap on every curated model is not established: in one probe of 2026-12-07 `x-ai/grok-4.7` returned reasoning tokens outside it, and `google/gemini-4-argon` reported none.
 - The judge's bash block has no test: only real calls establish its error branch and its success path, so an edit to it is rechecked live.
