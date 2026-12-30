@@ -54,6 +54,8 @@ Step 4 below runs after "Reviewer selection" rather than before it, despite this
 2. Verify it exists and contains readable files
 
 3. Reject paths outside `~/.claude/` and the current working directory tree.
+   The working-directory test uses the canonical path of step 1.
+   The `~/.claude/` test also accepts a target typed under it, outside `plugins/`, whose canonical path stays under `$HOME`: the user's own entries there (skills, `CLAUDE.md`, `rules`) are symlinks into a dotfiles repository, so their canonical path lies outside `~/.claude/`, and the advice of the template below would otherwise refuse the very targets it names.
    The guard is anchored on the working directory, so it grants the whole filesystem when that directory is `/`; no working-directory-relative rule does better, and that case is accepted rather than special-cased.
    Report the error using this template and stop:
 
@@ -72,7 +74,7 @@ Step 4 below runs after "Reviewer selection" rather than before it, despite this
    Resolve `--reviewer` to a concrete `SKILL.md` path using the same runtime resolution procedure as Phase 0 Path overlap (scan match → env shortcut → installed_plugins.json → `~/.claude/skills/`).
    If the resolved path's directory matches blindspot's own directory (compare via `realpath` on both sides), reject the invocation regardless of how the user spelled the argument (literal `blindspot`, absolute path, relative path, or symlink).
    Report the error and suggest using a different audit skill (e.g., `--reviewer audit:skill-adversary`).
-   Also reject if `--reviewer` resolves to a wrapper skill that, by its own SKILL.md content, would re-invoke blindspot internally (best-effort check: grep the resolved SKILL.md case-insensitively for `audit:blindspot` invocations; if found, refuse and require the user to pass the wrapper's underlying audit skill directly).
+   Also reject if `--reviewer` resolves to a wrapper skill that, by its own SKILL.md content, would re-invoke blindspot internally (best-effort check: grep the resolved SKILL.md case-insensitively for `audit:blindspot` and read each hit; refuse and require the user to pass the wrapper's underlying audit skill directly only when a hit tells the skill's own executor to run it, through the Skill tool or an Agent, and never when it only prints the command for the user to type, as `audit:sweep` does in its circularity warning).
    Match on `audit:blindspot` alone, never on a bare `/blindspot`, which the command's own spelling does not contain and which matches only a path segment: `audit/walkthrough/SKILL.md` carries one, in a documentation reference to a table, and the bare pattern refuses that skill over it.
    Step 2 of "Reviewer selection" accepts a reviewer the scan never surfaced, so a skill excluded from the candidate list still reaches this check.
    A wrapper that builds the command from a variable, by concatenation, or by calling a second wrapper does not match: report that as a known residual gap rather than as a clean pass, as the Path overlap check below does for a runtime-built path.
@@ -140,7 +142,7 @@ Within the matched category, pick the suggested reviewer using these heuristics 
 - `code` (project-wide): prefer a candidate matching `sweep`, `full` or `project` first, otherwise fall back to any `code` candidate.
 - `code` (focused): prefer a candidate matching `critical` or `code-review` first, otherwise fall back to any `code` candidate.
 
-If multiple candidates tie within the preferred sub-rule, pick the one with the shortest `name`; the same tie-break governs the `otherwise fall back to any <category> candidate` branch, where every candidate of that category ties by construction.
+If multiple candidates tie within the preferred sub-rule, pick the one with the shortest `name`, then the first in alphabetical order; the same tie-break governs the `otherwise fall back to any <category> candidate` branch, where every candidate of that category ties by construction.
 Say in the Step 4 rationale when the suggestion came from that fallback, so the user can override before the reviewer launches.
 If the matched category has zero candidates in the scan, fall back to the other category's best match and surface this in the rationale.
 A candidate the scan classified `unknown` is never auto-suggested, since nothing establishes that it reviews this target type, but it is listed under its own `[unknown]` group in Step 4 and can be chosen.
@@ -173,16 +175,17 @@ One reviewer runs per pass, so the question is single-select.
   3. the candidates of the other category;
   4. the `unknown` candidates.
 
-  Within each of the three groups, order by shortest `name` first, the tie-break Step 3 already uses, and stop at four options.
+  Within each of the three groups, order by shortest `name` first, then alphabetically, the tie-break Step 3 already uses, and stop at four options.
   Each `description` names the candidate's category and, for the first, why Step 3 chose it.
 
 When every candidate is `unknown`, the menu carries the first four under the same tie-break with no option presented as suggested, and the `question` says that no rule selected one.
-Exactly one candidate is the one case the menu cannot take, `AskUserQuestion` requiring two options: append a line asking the user to pick a reviewer or to reply `ok` to accept the suggestion to the plain-text block instead, and read the answer with the resolution rules below.
+Exactly one candidate is the one case the menu cannot take, `AskUserQuestion` requiring two options: append a line asking the user to pick a reviewer or to reply `ok` to accept the suggestion to the plain-text block instead (when that one candidate is `unknown` nothing is suggested: ask for its name), and read the answer with the resolution rules below.
 
 **On the answer:**
 
 - **One of the listed reviewers** → use it.
 - **`Other`** → take the free text and resolve it with the rules of step 2: a candidate name, full or a bare suffix matching exactly one, is used as-is; a bare suffix matching several re-asks the menu restricted to those candidates alone; a name absent from the scan that resolves to a readable `SKILL.md` is accepted with the same one-line warning; anything else re-asks the menu, unchanged.
+- **No answer at all**, the tool returning nothing because the user dismissed it → ask once in plain text which reviewer to run; a second silence ends the pass with nothing launched, which is what "Never silently default" requires.
 
 Once the choice is locked in, the reviewer's own `category` is not carried any further.
 The walkthrough orchestrator carries it to gate calibration injection, which blindspot does not perform, and Phase 1 derives `ARTIFACT_TYPE` from Step 3's target-type detection instead, a property of the target rather than of the reviewer.
@@ -201,7 +204,9 @@ Do not rely on a single static env var, because `${CLAUDE_PLUGIN_ROOT}` is only 
 
 **Resolution procedure**, in order.
 First match wins.
+A reviewer given as a filesystem path, the escape hatch of "Reviewer selection" step 2, resolves to that path's `SKILL.md` through `realpath`, ahead of every step below.
 In steps 2 to 4, `<reviewer>` stands for the skill name after any `plugin:` prefix (`audit:skill-adversary` → `skill-adversary`).
+A prefix other than `audit` skips step 2 and limits step 3 to the install path of that plugin (its `<plugin>@<marketplace>` entry in `installed_plugins.json`), and step 4 serves a bare name alone, so a same-named skill of another plugin is never taken for it.
 
 1. **Scan match.** Run the reviewer scan from "Reviewer selection" Step 1 if it has not run yet; if the scan script itself cannot be located, skip to step 2.
    If exactly one candidate matches `--reviewer` by `name` or by its bare suffix after `:`, use that candidate's `path`.
@@ -219,7 +224,7 @@ In steps 2 to 4, `<reviewer>` stands for the skill name after any `plugin:` pref
 
 Path overlap is circular if **either** of these conditions is true (OR logic):
 
-1. Target path is inside the resolved audit skill directory (direct self-review).
+1. Target path is inside the resolved audit skill directory (direct self-review), or the resolved audit skill directory is inside the target path (the reviewer is part of the artifact under review).
    Applies only when resolution succeeded.
 
 2. The audit skill depends on a file inside the target path: one of its own files names a path resolving inside the target, or it runs a script located there.
@@ -243,7 +248,7 @@ In that case, model-family overlap = No.
 When the target has no Claude-targeted content and its provenance cannot be established from it, report `Yes (provenance unknown)`: No requires the user to state that the target is human-written or non-Claude-generated, since a guessed No skips the cross-model judge the invocation asked for.
 Nothing asks them for it: the statement counts when it arrives unprompted, in the invocation or in the conversation around it, and is never solicited.
 A closed question would put the cheaper answer in the user's mouth on the one countermeasure the invocation exists to buy.
-The population it could serve is narrow anyway, the two `code` rows of Step 3 alone, since the other rows satisfy the second condition on sight, and that population already has a shorter documented route in the `Not for:` clause, which is to run the reviewer without blindspot at all.
+The population it could serve is narrow anyway, the two `code` rows of Step 3 alone, since the other rows are presumed to satisfy the second condition, a presumption a stated human provenance overrides, and that population already has a shorter documented route in the `Not for:` clause, which is to run the reviewer without blindspot at all.
 The `No circularity` row of the table below is therefore rare by design rather than by oversight.
 
 ### Circularity verdict
@@ -254,6 +259,8 @@ The `No circularity` row of the table below is therefore rare by design rather t
   | No           | Yes                  | **Model circularity** (distributional bias only, most common case) |
   | Yes          | No                   | **Structural circularity** (unlikely in practice)                  |
   | No           | No                   | **No circularity** (proceed normally)                              |
+
+A verdict reached through `Yes (provenance unknown)` or `No (reviewer path not resolved)` carries that parenthetical wherever it is printed, the `**Verdict:**` lines of the reports included.
 
 If **no circularity** (rare: typically human-written codebase being audited by Claude): inform the
 user that blindspot's countermeasures are not load-bearing here, but proceed anyway, since the user
@@ -275,7 +282,7 @@ If circularity detected: report the verdict and proceed to Phase 1.
 **Model family overlap:** Yes/No, <explanation>
 **Verdict:** <Strong circularity / Model circularity / Structural circularity / No circularity>
 
-Proceeding with countermeasures.
+Proceeding to Phase 1.
 ```
 
 On the `No circularity` verdict, replace the last line with `No countermeasures needed; running the audit skill directly.`
@@ -306,12 +313,12 @@ One judge runs per pass, so the question is single-select; checking several mode
 - `question`: `External model for the cross-model judge. The audit is being run by Claude, so the goal is a second opinion from a non-Claude family.`
 - `options`, in this order, the first being the default the user accepts by selecting it:
 
-  | `label`                    | `description`                                                                                              |
-  | -------------------------- | ---------------------------------------------------------------------------------------------------------- |
-  | `google/gemini-4-argon`    | Default. Google's frontier model, far from Claude's training distribution. Pick this for a one-shot audit. |
-  | `openai/gpt-6.3-astra`     | OpenAI's flagship. Different family from the default, so pick it for a second pass after a Gemini run.     |
-  | `qwen/qwen4-max`           | Qwen's flagship, the most distant distribution of the four. Pick it when the other models converge.        |
-  | `moonshotai/kimi-k3.1-pro` | Moonshot AI's flagship reasoning model. A fourth family, for a third pass on the same target.              |
+  | `label`                    | `description`                                                                                                                         |
+  | -------------------------- | ----------------------------------------------------------------------------------------------------------                            |
+  | `google/gemini-4-argon`    | Default. Google's frontier model, a different family from Claude. Pick this for a one-shot audit of a target no Gemini pass produced. |
+  | `openai/gpt-6.3-astra`     | OpenAI's flagship. Different family from the default, so pick it for a second pass after a Gemini run.                                |
+  | `qwen/qwen4-max`           | Qwen's flagship, from the Alibaba family. Pick it when the other models converge.                                                     |
+  | `moonshotai/kimi-k3.1-pro` | Moonshot AI's flagship reasoning model. A fourth family, for a third pass on the same target.                                         |
 
 `AskUserQuestion` appends its own `Other` entry, which accepts free text: that entry is the custom-ID flow below, and it is also how the IDs retired from the curated table (two on 2026-10-14, three on 2026-12-30) stay reachable.
 The cap is four options per question, so a fifth curated entry costs one of these four; the table in `agents/cross-model-judge.md` states which axis decides that.
@@ -320,7 +327,7 @@ The cap is four options per question, so a fifth curated entry costs one of thes
 
 - **One of the four labels** → use it verbatim as `EXTERNAL_MODEL`, the label being the ID.
 - **`Other`** → take the free text and run the custom flow below on it.
-- **No answer at all**, the tool returning nothing because the user dismissed it → use `google/gemini-4-argon` and say so in one line rather than re-asking.
+- **No answer at all**, the tool returning nothing because the user dismissed it → ask once in plain text which model to use; a second silence ends the pass with no external call and says so, a dismissal being no choice of a model to send the artifact to.
 
 **Custom model flow (the `Other` entry):**
 
@@ -329,8 +336,8 @@ The cap is four options per question, so a fifth curated entry costs one of thes
 
 2. Validate the input format with regex `^[A-Za-z0-9_-]+/[A-Za-z0-9._-]+(:[A-Za-z0-9._-]+)?$` (letters, digits, dashes/dots/underscores; case-insensitive; exactly one slash; an optional `:variant` suffix, which 91 of the 462 catalog IDs carry, `:free` and `:batch` among them; no spaces).
    If invalid, re-prompt once showing the expected pattern.
-   On second invalid input, abort the custom flow and default to `google/gemini-4-argon`.
-   Refuse, then re-prompt, an ID whose provider segment is `anthropic` or whose model segment contains `claude` (case-insensitive): a same-family judge would pass "Verify the external call" and be reported as cross-model evidence.
+   On second invalid input, abort the custom flow and ask the `AskUserQuestion` menu again, unchanged.
+   Refuse, then re-prompt, within the same two attempts as a malformed one, an ID whose provider segment is `anthropic` or whose model segment contains `claude` (case-insensitive): a same-family judge would pass "Verify the external call" and be reported as cross-model evidence.
    Refuse a router ID (`openrouter/auto` and the other `openrouter/` entries) the same way: it names no concrete model, so the generation record returns whichever model answered and the check reports `model_mismatch`, leaving the whole audit unverified.
    The format regex already refuses the catalog's floating aliases (`~<provider>/<model>-latest`, 19 entries, and the only 19 IDs of the catalog it rejects, measured 2026-10-14) for that same reason.
 
@@ -360,6 +367,7 @@ The menu is cheap (one reply for default) and the right model can depend on what
 
 First run `date +%s` and write its output to `judge-since.txt` in the session scratchpad directory: "Verify the external call" below rejects a generation created before it, which is how a real ID replayed from an earlier audit is caught.
 The value is captured here and consumed after a turn boundary this skill imposes on itself, so neither a shell variable nor the transcript carries it reliably across a long agent run or a compaction.
+Every invocation rewrites that file before it spawns anything, so a file left behind is never read stale; two invocations overlapping in one session are unsupported, the earlier one failing closed with its genuine call reported `stale` or `no-bound`, never a replay accepted.
 
 Then check `EXTERNAL_MODEL` against the live catalogue, before either Agent is spawned.
 The judge reads the whole target and builds its prompt before OpenRouter ever sees the ID, so a retired curated entry or a mistyped custom one from `Other`, whose only other gate is the format regex, costs a full reviewer run alongside it.
@@ -368,6 +376,8 @@ The endpoint needs no key, so nothing here touches `OPENROUTER_API_KEY`.
 ```bash
 MODELS=$(curl -sS -m 30 https://openrouter.ai/api/v1/models)
 if [ -z "$MODELS" ]; then
+  echo "check:unavailable"
+elif ! printf '%s' "$MODELS" | jq -e '.data | arrays' >/dev/null 2>&1; then
   echo "check:unavailable"
 elif printf '%s' "$MODELS" | jq -e --arg m '<EXTERNAL_MODEL>' '[.data[].id] | index($m)' >/dev/null; then
   echo "model:ok"
@@ -378,10 +388,10 @@ fi
 
 `model:ok` proceeds.
 `model:absent` names the model, states that the catalogue does not carry it, and re-presents the menu; a curated entry landing here has been retired, so say that the list is due for review.
-`check:unavailable` proceeds anyway and says so in one line, the lookup having failed rather than the model, since an API refusal still surfaces through the judge's error branch.
+`check:unavailable` proceeds anyway and says so in one line, the lookup having failed rather than the model (an empty body, a body that is not the catalogue's JSON, or `jq` missing), since an API refusal still surfaces through the judge's error branch.
 
-Spawn the **cross-model-judge** agent (see agents/cross-model-judge.md) with these inputs.
-It needs `Write`, for the prompt file it passes to `--rawfile`, and gets it from its own Agent grant rather than from this skill's `allowed-tools`, which covers the orchestrator alone and deliberately carries no `Write`: the orchestrator's one file write is a Bash redirection.
+Spawn the **cross-model-judge** as an Agent of the default `general-purpose` type, whose prompt tells it to read `agents/cross-model-judge.md` under this skill's base directory and execute it with these inputs; that file declares no agent type of its own.
+It needs `Write`, for the prompt file it passes to `--rawfile`, and gets it from the tools of that type rather than from this skill's `allowed-tools`, which covers the orchestrator alone and deliberately carries no `Write`: the orchestrator's one file write is a Bash redirection.
 
 - `TARGET_PATH`: the resolved `<target-path>` from invocation
 - `ARTIFACT_TYPE`: derived from the target-type detection in "Reviewer selection" Step 3.
@@ -400,9 +410,10 @@ It needs `Write`, for the prompt file it passes to `--rawfile`, and gets it from
 
 Then spawn the original audit skill as a **second Agent** (not via the Skill tool, since the Skill tool would run the audit inline in the main context and exhaust the budget; the walkthrough orchestrator follows the same convention for the same reason).
 The Agent's prompt instructs it to read the target audit skill's `SKILL.md` and execute its procedure on `<target-path>`.
-Reading a `SKILL.md` is not the same as the harness loading it, and the reviewer is whatever the scan surfaced rather than a known skill, so two properties of that prompt are load-bearing.
+Reading a `SKILL.md` is not the same as the harness loading it, and the reviewer is whatever the scan surfaced rather than a known skill, so three properties of that prompt are load-bearing.
 Pass `<target-path>` already resolved to an absolute path, which keeps the reviewer on its path-first branch and away from any name-resolution step fed by `!`-expanded blocks, which stay literal text when a file is read.
-State that the Agent cannot reach the user, so a step that would ask a question proceeds on a stated assumption and reports it rather than blocking: `AskUserQuestion` is withheld from every subagent, and a reviewer built around an interactive walkthrough, `posit-dev:critical-code-reviewer` among the scanned candidates, is where that bites.
+State that the Agent cannot reach the user, so a step that would ask a question proceeds on a stated assumption and reports it, at the top of its report when the assumption picks the artifact or the review mode, rather than blocking: `AskUserQuestion` is withheld from every subagent, and a reviewer built around an interactive walkthrough, `posit-dev:critical-code-reviewer` among the scanned candidates, is where that bites.
+State that the Agent only reports: it edits no file of the target, which the judge reads at the same time, so that both sources review one version.
 
 **Canonical parallel pattern.** Emit both Agent tool calls in a single message: two `Agent` blocks side by side.
 Never use the Skill tool for either: it would run the audit inline in the main context and block until it finishes.
@@ -418,8 +429,9 @@ If the Agents ran in the foreground instead (results already in the tool results
 The judge's report comes from a subagent whose tool calls the user does not see, so nothing in it proves the OpenRouter call happened.
 OpenRouter's generation record does: it exists only for an ID OpenRouter issued, and it names the model that served the call.
 Run this in the main context once the judge has notified, before Phase 2, unless the judge reported `Failed` (its source already counts as errored, and it is reported with the "If the external call is unverified" template, `<status>` being `failed` and `<reason>` the judge's error).
+A judge Agent that returned no report at all, crashed or interrupted, takes the same template with `<status>` `no-report` and `<reason>` the Agent's failure message verbatim.
 
-Take `GEN_ID` from the judge's `**Generation ID:**` line, as the bare `gen-...` token and never a `GENERATION_ID:` label copied along with it, which the script rejects as malformed; `MODEL` is `EXTERNAL_MODEL`, never the judge's `**Served model:**` line, since checking the record against the judge's own claim would only test the judge against itself; `<JUDGE_SINCE>` is the bound held in `judge-since.txt`, which the block below reads, prints to stderr and then deletes, so that a later invocation in the same session cannot inherit a bound from this one and check a fresh generation against a stale one.
+Take `GEN_ID` from the judge's `**Generation ID:**` line, as the bare `gen-...` token and never a `GENERATION_ID:` label copied along with it, which the script rejects as malformed; `MODEL` is `EXTERNAL_MODEL`, never the judge's `**Served model:**` line, since checking the record against the judge's own claim would only test the judge against itself; `<JUDGE_SINCE_FILE>` is the absolute path of `judge-since.txt`, the bound it holds being `JUDGE_SINCE`, which the block below reads, prints to stderr and then deletes, so that a later invocation in the same session cannot inherit a bound from this one and check a fresh generation against a stale one.
 A missing file exits 3 in the block rather than being remembered here, and the printed bound is what leaves the value on the record once the file is gone.
 Never re-derive the bound with a fresh `date +%s`: it would sit after every genuine record and return `stale` on a real call, reporting a success as unproven.
 When the ID line reads `none`, skip the script: the external source is unverified, `<status>` is `no-id` and `<reason>` is `the judge reported no generation ID`.
@@ -427,6 +439,7 @@ The script sits in the walkthrough skill, resolved as for `scan-reviewers.py` in
 Run it as one Bash call with `timeout: 600000`: the script retries a missing record every 15 s for up to 300 s.
 OpenRouter's publication delay is erratic: about two minutes (measured 2026-09-19) against 5 to over 35 minutes (measured 2026-10-08), on a 545 s generation and on a 1 s one alike, and two calls three minutes apart on one model and one provider published out of order, so neither generation time nor the provider predicts it.
 Those 300 s therefore bound the wait and never the delay, so a `not_found` can mean not yet published; the Bash tool's own 600 s ceiling rules out waiting the delay out in band, and the ID stays checkable by a later run, which needs this run's bound rather than a fresh reading of the clock: a fresh one sits after the record and returns `stale` on a genuine call, so the bound the block printed is what the report carries beside the ID.
+On a `not_found`, `<reason>` is the script's `error` followed by `bound <JUDGE_SINCE>`, the value the block printed, which is what a later check needs: `python3 <script> --since <bound> --check <GEN_ID> <MODEL>`.
 
 ```bash
 SINCE_FILE='<JUDGE_SINCE_FILE>'
@@ -447,6 +460,7 @@ The bound is printed before the call and never after it, so the stderr last line
 stdout holds a one-entry JSON array: `status`, plus what OpenRouter declares for the ID (`model`, `provider`, `total_cost`, `created_at`).
 Exit 2 means a malformed invocation (a mistyped or placeholder ID fails the pattern check): the source is unverified, `<status>` is `malformed` and `<reason>` is the script's last stderr line, verbatim.
 Exit 3 means the block's own guard found no bound file, so the script was never called: the source is unverified, `<status>` is `no-bound` and `<reason>` is `the audit's start bound was not preserved`, which says what happened instead of accusing the record of being stale.
+Exit 0 and exit 1 both carry the JSON array, exit 1 meaning that at least one pair was not `verified`: read the status from the JSON and never from the exit code.
 Any other nonzero exit means the script never ran, so stdout holds no JSON and the status is the shell's own: `python3` absent exits 127 on `python3: command not found`, a path that resolved to no readable file exits 2 and is therefore read as a malformed invocation with its stderr line naming the path, and a killed call exits 128 + the signal.
 The source is unverified, `<status>` is `did-not-run` and `<reason>` is `exit <code>: <stderr last line>`, the exit status and the stderr line verbatim.
 - `verified`: the external source stands.
@@ -469,7 +483,7 @@ Instead:
 
 1. Warn the user that no cross-model countermeasure is available
 2. Spawn the audit skill as an **Agent** (same pattern as the cross-model-judge path above; never via the Skill tool, to keep the orchestrator's context budget intact), then wait for its completion notification as described under "Waiting for the Agents"
-3. Append a **fallback transparency block** to the report (see Phase 2)
+3. Report with the **fallback template** of Phase 2, which replaces the audit skill's own report and carries its findings under `### Audit Findings`
 
 ## Phase 2: Transparent Report
 
@@ -482,6 +496,7 @@ That covers both `### Same-Model Findings (Claude)` instances, `### Unverified E
 
 Use this template only when "Verify the external call" returned `verified`; otherwise use "If the external call is unverified" below.
 `<model-id>` is the model OpenRouter declared in the generation record, and `<generation-id>`, `<provider>` and `<cost>` come from the same record.
+Inside the fence, the paragraphs of `### Convergence Analysis` that open with `To build this section`, `Matching procedure`, `Structural single-bucket note`, `Meta-bias note`, `Counts` and `Atomicity` are instructions to you and are never emitted: emit the heading, the `**Counts:**` line, the bucket lists and the notes the procedure asks for beside them.
 
 ```
 ## Blindspot Review: <target>
@@ -506,12 +521,12 @@ To build this section, compare the two finding sets using semantic matching. Wor
 
 **Matching procedure.** For each external finding, scan all Claude findings for a match. Two findings match when **at least 2 of these 3 signals align**:
 
-1. **Same scope**: same file or same logical section (e.g. same agent, same Phase block, same function). Cross-file findings match when they target the same conceptual unit.
+1. **Same scope**: same logical section of the same file (e.g. same agent, same Phase block, same function), never the file alone, which every finding of a single-file audit shares. Cross-file findings match when they target the same conceptual unit.
 2. **Same root cause**: same underlying defect class (e.g. "stale documentation vs implementation", "missing error path", "ambiguous instruction", "unreachable branch"). Symptom phrasing differs; defect class doesn't.
 3. **Same fix mechanism**: the corrective action would touch the same surface (same lines, same instruction, same conditional). If both findings would be resolved by the same edit, they match.
 
 Pairing is one-to-one: a finding already paired is no longer available on the other side.
-When several findings match the same one, pair the closest and leave each remaining finding unpaired, in its own bucket and counted once, which keeps the identity below satisfiable.
+When several findings match the same one, build every candidate pair before fixing any, pair by signal count first (a 3-signal match before a 2-signal one) and then the closest, and leave each remaining finding unpaired, in its own bucket and counted once, which keeps the identity below satisfiable.
 When only 1 signal aligns, treat as a near-miss: classify both findings separately (one Claude-only, one external-only) and add a brief note in the Convergence Analysis that they may target related issues. When 0 signals align, the findings are independent.
 
 Then: for each Claude finding, check whether it was already matched to an external finding. Classify every finding into exactly one bucket: agreed, Claude-only, or external-only.
@@ -519,7 +534,7 @@ Then: for each Claude finding, check whether it was already matched to an extern
 Zero findings is a valid input, not a missing source: with an empty source every finding of the other one lands in its own bucket, which is the clearest blindspot signal the skill produces, and the identity below still holds with `A = 0`.
 Skip the convergence analysis only when a source errored out; then omit the `### Convergence Analysis` heading entirely, since walkthrough keys its bucket routing on that heading, and note which source is missing.
 
-**Structural single-bucket note.** The two sources do not answer in the same shape: an audit skill can report a class of finding the judge's prompt never asks for, trigger-boundary false positives and negatives being the usual case, and those land in a single bucket by construction rather than by divergence.
+**Structural single-bucket note.** The two sources do not answer in the same shape: an audit skill can report a class of finding the judge's prompt never asks for, read off the rendered prompt and the `AUDIT_FOCUS` sent, since a dimension named there was asked, trigger edge cases included, and those land in a single bucket by construction rather than by divergence.
 Label them as such in the bucket list and in the Transparency block, so that a bucket built on a structural gap is not read as a blindspot signal.
 
 **Meta-bias note.** This matching step is performed by Claude, the same model whose self-preference is being audited. Self-preference can bias the classification in two directions: (a) over-matching (declaring "agreed" to suppress an external-only finding Claude missed), (b) under-matching (declaring "Claude-only" when Claude agreed but used different wording, inflating own-findings novelty). Boundary cases between agreed and Claude-only deserve the most skepticism. This caveat is also surfaced in the Transparency block.
@@ -534,6 +549,7 @@ Where: `R = E + C` (total raw count across both sources before convergence), `E`
 Findings differing in root cause stay separate items, before matching and in the bucket lists alike: the near-miss rule above is the only sanctioned way to carry two related findings, and grouping outside it moves `R`, `CO` and the apparent convergence rate together.
 The identity does not catch that, balancing the same whether two findings were merged or one was split, because it checks the bucketing against `E` and `C` and never `E` and `C` against the sources.
 It guards the classification pass, not the enumeration feeding it, which is why the counting rules above are stated rather than left to the matcher.
+A listed item that holds two root causes is split into one item per cause, the split named in a parenthetical under the Counts line, and `E` or `C` then counts the items after the split.
 
 **Agreed findings** (flagged by both models):
 <List: these are high-confidence findings>
@@ -548,11 +564,11 @@ It guards the classification pass, not the enumeration feeding it, which is why 
 
 - **Circularity type:** <verdict>
 - **External model used:** <model-id> via OpenRouter
-- **External call:** generation <generation-id>, served by <provider>, <cost> USD, verified against OpenRouter's generation record (also listed on the Activity page of the OpenRouter account)
+- **External call:** generation <generation-id>, served by <provider>, <cost> USD, verified against OpenRouter's generation record (also listed on the Activity page of the OpenRouter account), which proves that a call of that model happened inside the audit's window and not that the findings forwarded are its text
 - **Audit focus sent:** the `AUDIT_FOCUS` string verbatim, or `generic fallback` when the derivation surfaced no dimension; it is read off the reviewer's prose rather than parsed, so two runs on the same reviewer can word it differently, and without it a reader cannot tell a difference between two reports from a difference in the rubric the judge was given
-- **External coverage:** the judge's `**Truncated:**` line verbatim; when files were dropped, an external-only gap on them reflects content the external model never saw
+- **External coverage:** the judge's `**Truncated:**` line verbatim; when files were dropped, a Claude-only finding on them reflects content the external model never saw and not a Claude strength
 - **External completeness:** the judge's `N additional minor findings omitted for brevity` line verbatim, or "none"; when the external model omitted findings its set is partial, and an empty external-only bucket then says less than it appears to
-- **Selection asymmetry:** <files only one source's selection step included, naming which source read them, or "none">; the judge reads `evals/` and a reviewer may exclude it, so an external-only finding on such a file records a scope gap rather than a Claude blindspot and is excluded from the recommendation below
+- **Selection asymmetry:** <files only one source's selection step included, naming which source read them, taken from the judge's `**Files sent:**` line and the reviewer's own file list, or "none", or "unknown" when a source reports no list>; the judge reads `evals/` and a reviewer may exclude it, so an external-only finding on such a file records a scope gap rather than a Claude blindspot and is excluded from the recommendation below
 - **Single-bucket by construction:** <list of findings the other source was never asked for, or "none">, whose bucket records a gap in the two prompts rather than a divergence between the models
 - **Residual bias risk:** Cross-model judging reduces but does not eliminate bias.
   The external model has its own biases. Convergent findings are highest confidence.
@@ -570,6 +586,7 @@ Run `/audit:walkthrough` (no arguments) to process these findings interactively.
 ```
 
 When the `### Convergence Analysis` heading was omitted because a source errored, replace that paragraph: there are no buckets to detect, so the walkthrough applies its standard L2 check, on Blocking/Required/Critical findings and on L1 divergences or failures, and the sentence above would promise a routing the report cannot support.
+In that branch also omit the Transparency bullets that describe the matching, `Convergence matching done by Claude` and `Recommendation`, and write `none` for `Single-bucket by construction` and `Selection asymmetry`.
 
 ### If the external call is unverified
 
@@ -602,12 +619,12 @@ Report them apart, with no Convergence Analysis, so `/audit:walkthrough` does no
 
 ### Next step
 
-Re-run `/audit:blindspot <target-path>` to retry the external call. `/audit:walkthrough` on this report applies the standard L2 check (no bucket routing).
+Re-run `/audit:blindspot <target-path>` to retry the external call, or re-check a `not_found` ID with the bound carried in `<reason>`, which costs no new generation. `/audit:walkthrough` on this report applies the standard L2 check (no bucket routing).
 ```
 
 ### If fallback mode (no OpenRouter key)
 
-Once the audit skill Agent launched in the Phase 1 fallback, or by the Phase 0 `No circularity` path, has delivered its report (it runs once, never a second time here), append:
+Once the audit skill Agent launched in the Phase 1 fallback, or by the Phase 0 `No circularity` path, has delivered its report (it runs once, never a second time here), compile the final report from this template, which replaces the audit skill's own report instead of following it:
 
 ```
 ## Blindspot Review: <target>
@@ -628,9 +645,9 @@ This audit was performed by Claude on an artifact sharing its model family: Clau
 No cross-model countermeasure was available.
 
 **Known bias risks:**
-- Self-preference bias: Claude systematically rates its own outputs higher
+- Self-preference bias: Claude can rate its own outputs higher
   (Panickssery et al., 2024)
-- Shared RLHF distribution: reviewer and target share the same notion of "good output"
+- Shared RLHF distribution: reviewer and target may share the same notion of "good output"
 - Sycophantic agreement: tendency to validate presented content rather than critique it
 
 **Manual countermeasures recommended:**
@@ -655,6 +672,8 @@ No cross-model countermeasure was available.
 
 Run `/audit:walkthrough` (no arguments) to process these findings interactively. Without cross-model convergence data, findings go through the walkthrough's standard L2 cross-provider check, on Blocking/Required/Critical findings and L1 divergences or failures (no bucket routing, since no external model contributed).
 ```
+
+On a `Structural circularity` verdict, the first paragraph and the `**Known bias risks:**` list of `### Circularity Warning` state a family overlap the verdict excludes: replace them with one line naming the path overlap, and keep the manual countermeasures.
 
 ## Important constraints
 

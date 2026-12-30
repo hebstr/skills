@@ -53,9 +53,10 @@ The `jq --arg` parameterization in step 3 below is the canonical injection safeg
 
 ### 1. Read the target artifact
 
-Read all relevant files at `TARGET_PATH`:
+A `TARGET_PATH` that is a single file other than a `SKILL.md` is read as that file alone, whatever `ARTIFACT_TYPE` says, and no selection or exclusion below drops it.
+Otherwise, read all relevant files at `TARGET_PATH`:
 
-- For skills: each `SKILL.md` in scope (the target's own, or each `*/SKILL.md` one level down), with all files in its agents/, doc/, templates/ and evals/, plus the target's root-level docs (`DESIGN.md`, `README*`).
+- For skills: each `SKILL.md` in scope (the target's own, or each `*/SKILL.md` one level down), with all files in its agents/, doc/, templates/, scripts/, references/ and evals/, plus the target's root-level docs (`DESIGN.md`, `README*`).
   `evals/` is selected deliberately, which is what makes the truncation order below able to drop it: eval and trigger coverage is skill-audit signal, and the paired reviewer is discovered at runtime, so its own exclusions cannot be mirrored here.
   A reviewer that excludes a directory this list includes, as `audit:skill-adversary` does for `evals/`, leaves a file-selection asymmetry the report's Transparency block names
 
@@ -72,9 +73,11 @@ Read all relevant files at `TARGET_PATH`:
 - For other targets: the file itself; for a directory, the codebase heuristics above
 
 If the 50-file budget is not exhausted after heuristic 3, fill the remaining slots from heuristic 2 by descending fan-in.
-If the project is smaller than 50 source files in total, include them all and skip the prioritization.
+If the project holds fewer than 50 source files once the exclusions above are applied, include them all and skip the prioritization.
 
 Concatenate their contents into a single context block, prefixed with file paths.
+For a target holding several skills, put every `SKILL.md` first, then every `agents/` file, then the rest, so that the protection order of the truncation rule below holds across skills.
+Keep the list of the files that made it into the block, for the `**Files sent:**` line of the output.
 
 ### 2. Build the audit prompt
 
@@ -107,6 +110,8 @@ Specifically look for:
 - Patterns that look polished but lack substance
 
 Report **all** critical and important findings; these must never be dropped. For minor findings, aim for a total response of at most 20 findings; if you have more minor findings than that, list only the highest-signal ones and append a final line "N additional minor findings omitted for brevity." Critical and important findings push the total past 20 if needed; never trim a critical or important finding to stay under the soft cap.
+
+If you find no issue at all, reply with exactly the single line `No findings.` and nothing else.
 ```
 
 ### 3. Call OpenRouter
@@ -185,8 +190,8 @@ fi
 cleanup  # explicit backstop in case the trap is bypassed (e.g. by a future refactor that splits the block).
 ```
 
-The four header lines are OpenRouter's own fields: `id` is the `gen-...` generation ID, `model` the model that actually answered, and `finish_reason` is `length` on a response cut off at the token limit, which is the one case where a findings list can look complete while it is not.
-Report such a response as `Failed (truncated at token limit)` rather than as findings.
+The four header lines are OpenRouter's own fields: `id` is the `gen-...` generation ID, `model` the model that actually answered, and `finish_reason` is `stop` on a response that ended by itself and `length` on a response cut off at the token limit, which is a case where a findings list can look complete while it is not.
+Report a `length` response as `Failed (truncated at token limit)`, and any finish reason other than `stop` (`content_filter` and `error` among them) as `Failed (finish reason <value>)`, rather than as findings.
 The request caps its output at 32000 tokens, which OpenRouter prices up front against a share of the prepaid balance: a low balance refuses the call, at no cost, with `limit_source=openrouter_credits` in the `ERROR:` line.
 The remedy is the user's, adding credits or choosing a cheaper judge, never a lower cap, since a response cut at the cap is billed and unusable.
 Copy each of their values into the output below exactly as printed, never retyped or completed: the parent skill checks the ID against OpenRouter's generation record, and a mistyped ID fails that check the same way a fabricated one does.
@@ -223,6 +228,7 @@ Parse the external model's response into structured findings.
 **Target:** <TARGET_PATH>
 **Status:** Success / Failed (<error>)
 **Truncated:** no / yes (dropped: <files>)
+**Files sent:** <the files of the context block, from its path headers>
 **Findings:** <number of findings listed below>
 
 <numbered list of findings with severity>
@@ -233,7 +239,9 @@ Parse the external model's response into structured findings.
 - `**Findings:**` counts what the report lists.
   When the external model appended its `N additional minor findings omitted for brevity` line, copy that line verbatim under the findings and leave its number out of the count, so the parent's `E` is the number it can actually read.
 
-- A response carrying no `Finding N:` marker at all did not follow the shape step 2 asked for, and is a failure rather than an empty result: report `**Status:** Failed (response not in the requested finding format)`, leave `**Findings:** 0`, and quote the response's first 500 characters underneath so the parent can see what came back.
+- A response that is exactly `No findings.` is a clean review and not a failure: report `**Status:** Success`, `**Findings:** 0` and no finding text, which is the one way an external set reaches the parent empty.
+
+- A response carrying neither a `Finding N:` marker nor the `No findings.` line did not follow the shape step 2 asked for, and is a failure rather than an empty result: report `**Status:** Failed (response not in the requested finding format)`, leave `**Findings:** 0`, and quote the response's first 500 characters underneath so the parent can see what came back.
   Never restructure prose into findings, and never let this reach the parent as zero findings: an empty external set is read there as the clearest blindspot signal the skill produces, and a response nobody could parse is not evidence of anything.
   Step 2 dictates the output shape, so parsing is a split on that marker and a lift of the severity tag already attached, never a judgement about where one finding ends.
 
@@ -254,7 +262,7 @@ Parse the external model's response into structured findings.
   Truncate by dropping whole files, never by cutting one mid-file, and list every dropped file on the `**Truncated:**` line of the output.
   One exception is a last remaining file still above the cap: keep its first 80K characters and report it as `yes (head-truncated: <file>)`.
   Drop in this order until the total is under 80K:
-  - skills: keep `SKILL.md` and all `agents/` files in full, then drop example fixtures, `evals/`, `templates/`, `doc/`, and the root-level docs last, in that order;
+  - skills: keep `SKILL.md` and all `agents/` files in full, then drop example fixtures, `evals/`, `scripts/`, `references/`, `templates/`, `doc/`, and the root-level docs last, in that order;
   - MCP servers: keep the tool definitions in full, then drop config files, then the remaining files;
   - codebases and other targets: drop files in the reverse of the order step 1 selected them.
 
