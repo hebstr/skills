@@ -159,6 +159,11 @@ So if that ceiling sits under 0.74 USD, `google/gemini-4-argon` is refused on la
 ## Open points of the output cap
 
 - The cap behaviour of the three rows that entered the curated set on 2026-12-30 is unmeasured, and the next two points concern rows that left it.
+  - `moonshotai/kimi-k3.1-pro`, 2026-12-30, first live `/audit:blindspot` call (target `audit/blindspot/SKILL.md`, no provider pinned): `ERROR: request pipeline exit=28`, curl timed out at 580 s with 2134 bytes received.
+    No generation ID, so `SERVED_MODEL`, `PROVIDER`, `FINISH_REASON` and the completion and reasoning token counts were never obtained, and the output cap was not reached: its behaviour on this row stays unmeasured.
+    The call is non-streamed, so the 2134 bytes carried no content; whether they were keep-alive was not checked.
+    The prompt was about 80,000 characters, not the 60,000 of the target alone: the judge added `agents/cross-model-judge.md` (19,614) beside `SKILL.md` (59,844) and dropped `evals/` and `DESIGN.md` to fit the ceiling.
+    One sample: it does not separate prompt size from the model, and `latency_last_30m` and `throughput_last_30m` carry no value on any of the 47 endpoints (read 2026-12-30).
 - `qwen/qwen3.8-max-prime` reasons at `xhigh` by default and may spend most of the cap before it answers: untested on a real judge call.
 - Whether reasoning counts against the cap on every curated model is not established: in one probe of 2026-12-07 `x-ai/grok-4.7` returned reasoning tokens outside it, and `google/gemini-4-argon` reported none.
 - The judge's bash block has no test: only real calls establish its error branch and its success path, so an edit to it is rechecked live.
