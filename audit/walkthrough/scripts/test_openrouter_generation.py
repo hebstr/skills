@@ -129,6 +129,8 @@ def run(
         ("openai/gpt-5.6-sol", True),
         ("openai/gpt-5.6-sol-20260709", True),
         ("openai/gpt-5.6-solx", False),
+        ("openai/gpt-5.6-sol-mini", False),
+        ("openai/gpt-5.6-sol-2026", False),
         ("anthropic/claude-opus-5", False),
         ("", False),
     ],

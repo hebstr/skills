@@ -102,7 +102,7 @@ If the endpoint closes or lags, every audit comes out `unverified` instead of be
 
 ## Open point of the traceability check
 
-- **A model alias fails the verification.** A custom ID from blindspot's `Other` entry that OpenRouter redirects to another model (`openrouter/auto` for instance) comes out `model_mismatch` although the call is real, `model_matches` accepting only equality, a `<model>-` prefix and the expansion of a date the slug already carries. The failure stays visible, never a false validation. Not addressed on 2026-09-19 for lack of a real case; to reopen if an alias is ever used.
+- **A model alias fails the verification.** A custom ID from blindspot's `Other` entry that OpenRouter redirects to another model (`openrouter/auto` for instance) comes out `model_mismatch` although the call is real, `model_matches` accepting only equality, `<model>-` followed by an eight-digit date and the expansion of a date the slug already carries. The failure stays visible, never a false validation. Not addressed on 2026-09-19 for lack of a real case; to reopen if an alias is ever used.
 
 ## Points closed after the implementation
 

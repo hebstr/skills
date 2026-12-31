@@ -89,7 +89,7 @@ def expands_a_dated_slug(declared, expected):
 
 def model_matches(declared, expected):
     declared, expected = declared.split(":")[0], expected.split(":")[0]
-    if declared == expected or declared.startswith(f"{expected}-"):
+    if declared == expected or re.fullmatch(rf"{re.escape(expected)}-\d{{8}}", declared):
         return True
     return expands_a_dated_slug(declared, expected)
 
