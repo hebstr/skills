@@ -582,7 +582,7 @@ A listed item that holds two root causes is split into one item per cause, the s
 
 ### Next step
 
-Run `/audit:walkthrough` (no arguments) to process these findings interactively. The walkthrough auto-detects this report's `### Convergence Analysis` section, tags each finding by bucket (agreed / claude-only / external-only), and routes L2 cross-model verification accordingly: severity trigger skipped on agreed (an L1 divergence or failure still escalates), forced on claude-only, standard severity rules on external-only, plus a forced call before rejecting or downgrading a finding of either bucket the external model raised, agreed and external-only alike (the bucket tag alone does not force L2; the parent surfaces a "Claude tends to under-rate these" warning).
+Run `/audit:walkthrough` (no target; add any flag you want, such as `--auto`) to process these findings interactively. The walkthrough auto-detects this report's `### Convergence Analysis` section, tags each finding by bucket (agreed / claude-only / external-only), and routes L2 cross-model verification accordingly: severity trigger skipped on agreed (an L1 divergence or failure still escalates), forced on claude-only, standard severity rules on external-only, plus a forced call before rejecting or downgrading a finding of either bucket the external model raised, agreed and external-only alike (the bucket tag alone does not force L2; the parent surfaces a "Claude tends to under-rate these" warning).
 ```
 
 When the `### Convergence Analysis` heading was omitted because a source errored, replace that paragraph: there are no buckets to detect, so the walkthrough applies its standard L2 check, on Blocking/Required/Critical findings and on L1 divergences or failures, and the sentence above would promise a routing the report cannot support.
@@ -670,7 +670,7 @@ No cross-model countermeasure was available.
 
 ### Next step
 
-Run `/audit:walkthrough` (no arguments) to process these findings interactively. Without cross-model convergence data, findings go through the walkthrough's standard L2 cross-provider check, on Blocking/Required/Critical findings and L1 divergences or failures (no bucket routing, since no external model contributed).
+Run `/audit:walkthrough` (no target; add any flag you want, such as `--auto`) to process these findings interactively. Without cross-model convergence data, findings go through the walkthrough's standard L2 cross-provider check, on Blocking/Required/Critical findings and L1 divergences or failures (no bucket routing, since no external model contributed).
 ```
 
 On a `Structural circularity` verdict, the first paragraph and the `**Known bias risks:**` list of `### Circularity Warning` state a family overlap the verdict excludes: replace them with one line naming the path overlap, and keep the manual countermeasures.

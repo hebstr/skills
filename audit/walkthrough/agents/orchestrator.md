@@ -14,7 +14,7 @@ The walkthrough skill executes this file in its own main context, never as a sub
 ## Input
 
 Extract from the user's request:
-- **target**: file(s) or directory to review
+- **target**: the file, directory or glob to review
 - **reviewer**: `--reviewer` value (no hardcoded list, no silent default, see "Reviewer selection" below)
 - **batch**: `--batch` / `--no-batch` override (optional)
 - **auto**: `--auto` flag (optional, opt-in, no `--no-auto`: its absence is the default per-point wait of Step 2e)
@@ -60,6 +60,7 @@ A bare suffix matching several candidates names none of them: list those candida
 Two plugins each shipping a skill directory of the same basename is all it takes, the scan deduplicating on the full name and never on the suffix.
 Nothing downstream resolves the ambiguity either: the Agent is handed one candidate's `path`, so a guess made here settles the choice silently and out of sight.
 If it is absent from the list but resolves to a readable `SKILL.md`, as a filesystem path to an existing `SKILL.md` or to a directory holding one, or as `<plugin>:<skill>` found under an install path in `~/.claude/plugins/installed_plugins.json` or at `~/.claude/skills/<skill>/SKILL.md`, accept it, warn in one line that the scan did not surface it, and skip steps 3 and 4.
+A reviewer accepted this way has no scan category, so it is treated as `unknown` and nothing is injected.
 The scan gates on the bare skill name against `review`, `adversary`, `audit`, `critic` and `sweep`, so a reviewer carrying none of them is missed and this path is the only way to reach it.
 Otherwise, list the scanned candidates back to the user and ask them to pick one.
 
@@ -118,11 +119,11 @@ One reviewer runs per pass, so the question is single-select.
   Each `description` names the candidate's category and, for the first, why Step 3 chose it.
 
 When every candidate is `unknown`, the menu carries the first four under the same tie-break with no option presented as suggested, and the `question` says that no rule selected one.
-Exactly one candidate is the one case the menu cannot take, `AskUserQuestion` requiring two options: append a line asking the user to pick a reviewer or to reply `ok` to accept the suggestion to the plain-text block instead, and read the answer with the resolution rules below.
+Exactly one candidate is the one case the menu cannot take, `AskUserQuestion` requiring two options: append a line asking the user to pick a reviewer or to reply `ok` to accept the suggestion to the plain-text block instead (when that one candidate is `unknown`, nothing is suggested: ask for its name), and read the answer with the resolution rules below.
 
-On the user's answer: one of the listed reviewers → use it; `Other` → take the free text and resolve it with the rules of step 2, where a candidate name, full or a bare suffix matching exactly one, is used as-is, a bare suffix matching several re-asks the menu restricted to those candidates alone, and anything else re-asks the menu once, unchanged, then uses the suggested reviewer on a second unusable reply.
+On the user's answer: one of the listed reviewers → use it; `Other` → take the free text and resolve it with the rules of step 2, where a candidate name, full or a bare suffix matching exactly one, is used as-is, a bare suffix matching several re-asks the menu restricted to those candidates alone, a name absent from the scan that resolves to a readable `SKILL.md` is accepted with the one-line warning of step 2, and anything else re-asks the menu once, unchanged, then uses the suggested reviewer on a second unusable reply (when no reviewer was suggested, because every candidate is `unknown`, a second unusable reply ends the pass with nothing launched).
 
-Every gate of this skill that waits on the user bounds itself that way, re-prompting at most once and then taking its own safe default, and which default is safe differs by gate, which is why they differ: here the suggestion, already shown beside the full scanned list; abort on the adversarial degradation notice of `SKILL.md`, where continuing would silently weaken a check; proceeding without chaining on the circularity nudge below, where the offer is an enrichment and declining costs nothing.
+Every gate of this skill that waits on the user bounds itself that way, re-prompting at most once and then taking its own safe default, and which default is safe differs by gate, which is why they differ: here the suggestion, already shown beside the full scanned list, or no launch when none was made; abort on the adversarial degradation notice of `SKILL.md`, where continuing would silently weaken a check; proceeding without chaining on the circularity nudge below, where the offer is an enrichment and declining costs nothing.
 An unbounded re-prompt is the one shape none of them takes, a user who cannot phrase an answer being left with no way forward.
 Once the choice is locked in, carry the chosen reviewer's `category` forward: it gates calibration injection (see "Inject calibration and launch").
 
@@ -183,7 +184,7 @@ Chain via /audit:blindspot anyway? [y/N]
 
     /audit:blindspot <target> --reviewer <reviewer>
 
-  When blindspot's report is in the conversation, relaunch `/audit:walkthrough` with no arguments; the walkthrough detects the report either way. With OPENROUTER_API_KEY set, that report carries a `### Convergence Analysis` section, and the walkthrough tags findings by bucket (agreed / claude-only / external-only) and routes L2 accordingly (severity trigger skipped on agreed, forced on claude-only). Without the key, it carries no such section and the walkthrough routes by severity alone.
+  When blindspot's report is in the conversation, relaunch `/audit:walkthrough` with no target, repeating any of `--auto`, `--batch`, `--no-batch` or `--judge <id>` that you passed (the walkthrough reads them from the new command); it detects the report either way. With OPENROUTER_API_KEY set, that report carries a `### Convergence Analysis` section, and the walkthrough tags findings by bucket (agreed / claude-only / external-only) and routes L2 accordingly (severity trigger skipped on agreed, forced on claude-only). Without the key, it carries no such section and the walkthrough routes by severity alone.
   ```
 
   Do not emit the structured block in this branch: the walkthrough has not run.
@@ -197,14 +198,16 @@ Determine the deployment context to calibrate review severity.
 This procedure is shared: the walkthrough skill's Step 1b invokes the same steps when batch triage activates in a mode that never ran this file, against the project root that mode resolved, and skips steps 1 and 4 when no root resolved.
 Check in order:
 
-1. **Memory check**: look for a `project_deployment_context.md` file in the memory dir that **Load target project memories** below resolves, and use the level it records.
+1. **Memory check**: look for a `project_deployment_context*.md` file in the memory dir that **Load target project memories** below resolves, and use the level it records, provided its `description` names this project (by repository or package name, or by a path containing the target): the memory dir can be a store shared by every project, so a file naming another project is no answer for this one, and the procedure goes on to step 2.
    It comes first because the two steps under it infer a level where this one reads the one the user already gave, and because placing it third made it unreachable: the path heuristic resolves every project under `$HOME` that has no CI config, and the CI classification catches every one that has it, so nothing ever arrived at a memory check sitting below them.
    Measured 2026-10-14: no such file existed in this machine's store after every pass this skill had run, which is what that dead ordering looks like from the outside.
    Skip this step, with step 4, when no project root resolved, the store being keyed to one.
 
 2. **Path heuristics** (target's resolved absolute path):
-   - `~/.local/bin/`, `~/bin/`, `~/scripts/`, `~/dotfiles/`, or any path under the user's home not inside a project with CI config → `personal`
    - Project root contains an `.internal` marker → `internal`
+   - `~/.local/bin/`, `~/bin/`, `~/scripts/`, `~/dotfiles/`, or any path under the user's home not inside a project with CI config → `personal`
+
+   The marker comes first because the home-path bullet matches every project under `$HOME` that has no CI config, which would leave a marker placed there unreachable.
 
 3. **CI classification** (if `.github/workflows/`, `.gitlab-ci.yml`, or `Jenkinsfile` exists):
 
@@ -218,7 +221,7 @@ Check in order:
    If CI exists but **only** quality signals → `internal`.
 
 4. **Fallback**: ask the user: "Is this personal tooling, internal team tooling, or production code?"
-   Persist the answer as `project_deployment_context.md` in the same memory dir step 1 reads, which is what makes step 1 reachable on the next pass.
+   Persist the answer in the same memory dir step 1 reads, which is what makes step 1 reachable on the next pass, as `project_deployment_context.md` with the project named in its `description`, or as `project_deployment_context_<repository>.md` when a file of the first name already names another project, so that a second project never overwrites the first one's level.
 
 ## Load target project memories
 
@@ -250,7 +253,7 @@ This procedure is shared: walkthrough-only mode invokes the same steps once it h
 4. Collect the files matching `feedback_review_severity*.md` (the suffix varies by scope, e.g. `feedback_review_severity.md`, `feedback_review_severity_personal.md`) in the memory dir, and also in the **project store** `<project root>/.claude/memory/` when it exists and is not the memory dir itself.
    A project keeps the files Claude reads under `.claude/`, so its rules add to those of the memory dir instead of replacing them.
    These hold reviewer calibration rules from prior sessions (dismissed false positives, R idioms not to flag, etc.).
-   If neither directory holds any, the consumer runs without prior calibration context: skip the remaining steps.
+   If neither directory holds any, the consumer runs without prior calibration context: skip step 5 and report `none (<reason>)` as step 6 defines it.
 
    **Scope filter.** A shared store holds calibration for many projects, so read the frontmatter (`name`, `description`) of each file first and read the body only of the files kept.
    Keep a file when at least one holds:
@@ -300,7 +303,7 @@ Build the Agent prompt as follows:
 
 Read the reviewer skill at <reviewer-path> and execute its procedure on: <target>
 
-IMPORTANT — output format: return ONLY the structured findings report. Do not include your intermediate reasoning, file contents you read, or tool call results. Each finding must include: severity tier, file(s) and line(s), description, and suggested fix. Keep each finding to one short paragraph. Maximum 25 findings — if more exist, keep the 25 highest-severity ones and note how many were omitted. Do NOT report findings that contradict the prior calibration rules above — those patterns have been explicitly validated by the project author. That exemption stops at security, data integrity, correctness and privacy: report a finding in one of those four categories even when a calibration rule appears to cover it, naming the rule you considered, and let the walkthrough adjudicate it. You cannot reach the user: `AskUserQuestion` is withheld from every subagent, so a step of your reviewer skill that would ask a question proceeds on a stated assumption and reports it rather than blocking.
+IMPORTANT — output format: return ONLY the structured findings report. Do not include your intermediate reasoning, file contents you read, or tool call results. Each finding must include: severity tier, file(s) and line(s), description, and suggested fix. Keep each finding to one short paragraph. Maximum 25 findings — if more exist, keep the 25 highest-severity ones and note how many were omitted. Do NOT report findings that contradict the prior calibration rules above — those patterns have been explicitly validated by the project author. That exemption stops at security, data integrity, correctness and privacy: report a finding in one of those four categories even when a calibration rule or the context block above appears to cover it, naming the rule or the block you considered, and let the walkthrough adjudicate it. You cannot reach the user: `AskUserQuestion` is withheld from every subagent, so a step of your reviewer skill that would ask a question proceeds on a stated assumption and reports it rather than blocking. You only report: edit no file and submit nothing to any remote, the walkthrough alone applies fixes.
 ```
 
 Substitute `<target>` with the path already resolved to an absolute one, in both templates, which keeps a reviewer on its path-first branch and away from any name-resolution step of its own.
@@ -326,7 +329,7 @@ For skill/tool reviewers (no calibration):
 ```
 Read the reviewer skill at <reviewer-path> and execute its procedure on: <target>
 
-[same output format instructions as above]
+[the output format instructions above, without the two sentences about prior calibration rules, which this prompt does not carry]
 ```
 
 A reviewer agent that fails and one that returns an empty result are two different outcomes and take two different answers.
@@ -353,8 +356,8 @@ auto: <--auto|none>
 --- PROCEED TO STEP 1 ---
 ```
 
-`calibrated` takes three values because the injection rules above produce three outcomes, and a `yes|no` field collapsed two of them into one answer: `yes` when a `code` reviewer received a context template, `prior-only` when a `code` reviewer in a `production` context received the prior-calibration block and no template, and `none` when the reviewer's category is `skill-tool` or `unknown` and nothing was injected at all.
-That third value is also what tells Step 1 the reviewer's category was not `code`, which is the one fact it needs from the category and the reason this block carries no `category` field: the two run in the same context, so a field would restate what the value above already settles.
+`calibrated` takes three values because the injection rules above produce three outcomes, and a `yes|no` field collapsed two of them into one answer: `yes` when a `code` reviewer received a context template, `prior-only` when a `code` reviewer in a `production` context received the prior-calibration block and no template, and `none` when nothing was injected at all: the reviewer's category is `skill-tool` or `unknown`, or it is `code` in a `production` context with no prior calibration found.
+Step 1 reads `none` only to qualify the `prior calibration:` line, and this block carries no `category` field because nothing downstream needs one.
 
 Do not copy the reviewer's report after the block.
 It reached this context when the Agent completed, and this file runs in the walkthrough's own context rather than across a boundary, so a second copy of a report capped at 25 findings duplicates the largest thing in the transcript to tell Step 1 what it can already read where it is.

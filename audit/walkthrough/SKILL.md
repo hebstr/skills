@@ -201,7 +201,7 @@ Before processing the first finding, report a brief capabilities status block so
   or "Reviewer: audit:skill-adversary (not calibrated)."
   Follow it with the `prior calibration:` line of the block, verbatim.
   E.g., "Prior calibration: ~/.claude/memory/ (kept 2/16: personal, heuristic_code; skipped: bats_tests, edscrib, ...)."
-  On `calibrated: none`, which is the block's value for a reviewer whose category is not `code`, the reviewer received none of those rules, so append "(not injected into the reviewer; used by the Step 2b check)".
+  On `calibrated: none`, the reviewer received none of those rules: append "(not injected into the reviewer; used by the Step 2b check)" when the line above names loaded files, and nothing when it reads `none (...)`.
   In **walkthrough-only mode** there is no reviewer to report; instead perform the once-before-the-loop prior-calibration load (Step 2) ahead of this block and report its outcome in the same format, from step 6 of the shared procedure, when a root was identified and memories found, or "Prior calibration: none (no identifiable project root)."
   / "Prior calibration: none (no calibration memories found)."
   otherwise.
