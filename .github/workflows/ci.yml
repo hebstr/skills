@@ -35,7 +35,7 @@ jobs:
           print(f"OK — {total} skills validated")
           EOF
 
-  lint:
+  test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
