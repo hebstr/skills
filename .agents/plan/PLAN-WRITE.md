@@ -15,7 +15,7 @@ The decisions not to relitigate (authorities, the rejected Académie française,
 
 - Canonical source: `workflow/write/` in this repository, git-tracked, published through the `hebstr` marketplace
 - Install: `claude plugin install workflow@hebstr`
-- `workflow/write/SKILL.md`: FR/EN routing, bilingual FR↔EN mode, release-note mode. Explicit invocation only, enforced through the `description` alone, which is the `workflow:*` convention.
+- `workflow/write/SKILL.md`: FR/EN routing, bilingual FR↔EN mode, release-note mode. Explicit invocation only, enforced by `disable-model-invocation: true`.
 - `workflow/write/references/write-fr-core.md`: FR core reference, always loaded in FR mode
 - `workflow/write/references/write-fr-extended.md`: extended FR reference, loaded on demand
 - `workflow/write/references/write-en.md`: EN reference, single file
